@@ -1,0 +1,83 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Run tests
+        run: go test -count=1 ./...
+
+      - name: Verify cross-platform builds
+        run: go generate
+
+  benchmark:
+    name: benchmark
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - name: Checkout PR head
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Run benchmarks on PR head
+        run: go test -run=^$ -bench=. -benchmem -count=5 ./internal/gcode | tee /tmp/bench-pr.txt
+
+      - name: Run benchmarks on main (HEAD)
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          git fetch origin "${BASE_REF}"
+          git worktree add --detach /tmp/base-worktree "origin/${BASE_REF}"
+          (cd /tmp/base-worktree && go test -run=^$ -bench=. -benchmem -count=5 ./internal/gcode) | tee /tmp/bench-base.txt
+
+      - name: Format benchmark comparison
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          PR_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          BASE_SHA=$(git rev-parse "origin/${BASE_REF}")
+          python3 .github/scripts/compare_bench.py /tmp/bench-base.txt /tmp/bench-pr.txt "$BASE_SHA" "$PR_SHA" > /tmp/bench-comment.md
+
+      - name: Comment benchmark results on PR
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          COMMENT_ID=$(gh api "repos/${REPO}/issues/${PR_NUMBER}/comments" --paginate \
+            --jq '.[] | select(.body | contains("<!-- some-sparse-layers-benchmark -->")) | .id' | head -n 1)
+
+          if [ -n "$COMMENT_ID" ]; then
+            gh api --method PATCH "repos/${REPO}/issues/comments/${COMMENT_ID}" \
+              -F body=@/tmp/bench-comment.md
+          else
+            gh api --method POST "repos/${REPO}/issues/${PR_NUMBER}/comments" \
+              -F body=@/tmp/bench-comment.md
+          fi
