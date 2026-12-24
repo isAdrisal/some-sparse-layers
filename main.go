@@ -14,6 +14,8 @@ import (
 
 const usage = "usage: some-sparse-layers [-o output.gcode] input.gcode"
 
+var version = "dev"
+
 func main() {
 	if err := run(os.Args[1:]); err != nil {
 		fmt.Fprintln(os.Stderr, "some-sparse-layers: "+err.Error())
@@ -55,6 +57,9 @@ func run(args []string) error {
 				return fmt.Errorf("missing value for --output\n%s", usage)
 			}
 			outputSet = true
+		case a == "-v" || a == "--version":
+			fmt.Printf("some-sparse-layers %s\n", version)
+			return nil
 		case a == "-h" || a == "--help":
 			fmt.Println(usage)
 			return nil
