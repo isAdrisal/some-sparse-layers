@@ -63,7 +63,7 @@ jobs:
           PR_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           BASE_SHA=$(git rev-parse "origin/${BASE_REF}")
-          python3 .github/scripts/compare_bench.py /tmp/bench-base.txt /tmp/bench-pr.txt "$BASE_SHA" "$PR_SHA" > /tmp/bench-comment.md
+          go run .github/scripts/compare_bench.go /tmp/bench-base.txt /tmp/bench-pr.txt "$BASE_SHA" "$PR_SHA" > /tmp/bench-comment.md
 
       - name: Comment benchmark results on PR
         env:
